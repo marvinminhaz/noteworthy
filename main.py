@@ -1,102 +1,100 @@
 import sqlite3
 from pathlib import Path
-from typing import Any
 
-db_path = Path("./database/notes.db")
-db_path.parent.mkdir(parents=True, exist_ok=True)
-
-
-def sqlops(db_path: Path, operation: str, script: str, params: tuple = ()) -> Any:
-    # if operation == "input":
-    try:
-        with sqlite3.connect(db_path) as con:
-            cur = con.cursor()
-            cur.execute(script, params)
-            if operation == "new":
-                return None
-            elif operation == "input":
-                return cur.lastrowid
-            elif operation == "output":
-                saved = cur.fetchall()
-                return saved
-            elif operation == "id_check":
-                valid_ids = [valid_id[0] for valid_id in cur.fetchall()]
-                return valid_ids
-            elif operation == "delete":
-                return f"Deleted note: {params[0]}"
-    except OSError:
-        print(f"Failed to execute {script}, database not accessible.")
+DB_PATH = Path("./database/notes.db")
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
-iter_no = 0
-while True:
-    if iter_no == 0:
-        sqlops(
-            db_path=db_path,
-            operation="new",
-            script="""
+# HELPER FUNCTIONS
+def init_db():
+    with sqlite3.connect(DB_PATH) as con:
+        con.execute("""
             CREATE TABLE IF NOT EXISTS notes (
                 id INTEGER PRIMARY KEY NOT NULL,
                 title TEXT NOT NULL,
                 content TEXT NOT NULL
-            )
-            """,
+                )
+            """)
+
+
+def fetch_notes():
+    with sqlite3.connect(DB_PATH) as con:
+        cur = con.execute("SELECT * FROM notes")
+        return cur.fetchall()
+
+
+def insert_note(title: str, content: str):
+    with sqlite3.connect(DB_PATH) as con:
+        cur = con.execute(
+            "INSERT INTO notes (title, content) VALUES (?,?)", (title, content)
         )
-        print("Initialized storage...")
+        return cur.lastrowid
+
+
+def check_id():
+    with sqlite3.connect(DB_PATH) as con:
+        cur = con.execute("SELECT id FROM notes")
+        valid_ids = [note_id[0] for note_id in cur.fetchall()]
+        return valid_ids
+
+
+def delete_note(note_id: int):
+    with sqlite3.connect(DB_PATH) as con:
+        cur = con.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        return cur.rowcount
+
+
+# MAIN FUNCTION
+init_db()
+while True:
     operation: str = input(
         "Enter (i) for input, (o) to read, (q) to quit, (d) to delete: "
     ).strip()
+
     if operation in ("q", "Q"):
-        iter_no = 0
         break
     elif operation in ("i", "I"):
-        title: str = input("Enter note title: ").strip()
-        content: str = input("Enter note content: ").strip()
-        params: tuple[str, str] = (title, content)
-        script: str = """
-            INSERT INTO notes (title, content) VALUES (?,?)
-        """
-        result = sqlops(db_path, "input", script, params)
-        print(f"inserted note with id: {result}")
-        iter_no += 1
+        title = input("Enter note title: ").strip()
+        content = input("Enter note content: ").strip()
+
+        if title and content:
+            try:
+                note_id = insert_note(title, content)
+                print(f"Inserted note: {note_id}")
+            except sqlite3.Error:
+                print("Note entry failed")
+        else:
+            print("Please enter valid note title & content")
+
     elif operation in ("o", "O"):
-        result = sqlops(
-            db_path=db_path, operation="output", script="SELECT * FROM notes"
-        )
-        for id, title, content in result:
-            print(f"{id}. {title}\n {content}")
-        iter_no += 1
+        try:
+            notes = fetch_notes()
+            for note_id, title, content in notes:
+                print(f"{note_id}. {title}\n {content}")
+        except sqlite3.Error:
+            print("Retrieval failed")
     elif operation in ("d", "D"):
-        result = sqlops(
-            db_path=db_path, operation="output", script="SELECT * FROM notes"
-        )
-        for id, title, content in result:
-            print(f"{id}. {title}\n {content}")
+        notes = fetch_notes()
+        for note_id, title, content in notes:
+            print(f"{note_id}. {title}\n{content}")
+
         while True:
             try:
-                to_remove: int = int(input("Enter the id to delete: ").strip())
-                valid_ids = sqlops(
-                    db_path=db_path,
-                    operation="id_check",
-                    script="""
-                    SELECT id FROM notes
-                    """,
+                to_remove = (
+                    input("Enter a note id to delete or (q) to quit: ").strip().lower()
                 )
-                if to_remove in valid_ids:
-                    result = sqlops(
-                        db_path=db_path,
-                        operation="delete",
-                        script="DELETE FROM notes WHERE id = ?",
-                        params=(to_remove,),
-                    )
-                    print(result)
-                else:
-                    print("Not a valid id")
-                    continue
-                break
-            except ValueError:
-                print("Please enter a valid note id")
+                if to_remove != "q":
+                    to_remove = int(to_remove)
+                    valid_ids = check_id()
+                    if to_remove in valid_ids:
+                        delete_note(to_remove)
+                        print(f"Deleted note {to_remove}")
 
-        iter_no += 1
-    else:
-        print("Enter a valid option")
+                    else:
+                        print("Enter a valid note id to delete")
+                        continue
+                    break
+                elif to_remove == "q":
+                    break
+            except ValueError:
+                print("Enter a valid note id to delete")
