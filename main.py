@@ -1,77 +1,102 @@
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 db_path = Path("./database/notes.db")
 db_path.parent.mkdir(parents=True, exist_ok=True)
 
+
+def sqlops(db_path: Path, operation: str, script: str, params: tuple = ()) -> Any:
+    # if operation == "input":
+    try:
+        with sqlite3.connect(db_path) as con:
+            cur = con.cursor()
+            cur.execute(script, params)
+            if operation == "new":
+                return None
+            elif operation == "input":
+                return cur.lastrowid
+            elif operation == "output":
+                saved = cur.fetchall()
+                return saved
+            elif operation == "id_check":
+                valid_ids = [valid_id[0] for valid_id in cur.fetchall()]
+                return valid_ids
+            elif operation == "delete":
+                return f"Deleted note: {params[0]}"
+    except OSError:
+        print(f"Failed to execute {script}, database not accessible.")
+
+
+iter_no = 0
 while True:
+    if iter_no == 0:
+        sqlops(
+            db_path=db_path,
+            operation="new",
+            script="""
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL
+            )
+            """,
+        )
+        print("Initialized storage...")
     operation: str = input(
-        "Enter (i) for input, (o) to read, (q) to quit (d) to delete: "
+        "Enter (i) for input, (o) to read, (q) to quit, (d) to delete: "
     ).strip()
-
     if operation in ("q", "Q"):
+        iter_no = 0
         break
-    elif not operation in ("i", "I", "o", "O", "d", "D"):
-        print("Invalid operation")
-    else:
-        if operation in ("i", "I"):
-            title: str = input("Enter file title: ").strip()
-            content: str = input("Enter file contents: ").strip()
-
-            with sqlite3.connect(db_path) as con:
-                cur = con.cursor()
-                cur.executescript("""
-                    CREATE TABLE IF NOT EXISTS notes (
-                    id INTEGER PRIMARY KEY NOT NULL,
-                    title TEXT NOT NULL,
-                    content TEXT NOT NULL
+    elif operation in ("i", "I"):
+        title: str = input("Enter note title: ").strip()
+        content: str = input("Enter note content: ").strip()
+        params: tuple[str, str] = (title, content)
+        script: str = """
+            INSERT INTO notes (title, content) VALUES (?,?)
+        """
+        result = sqlops(db_path, "input", script, params)
+        print(f"inserted note with id: {result}")
+        iter_no += 1
+    elif operation in ("o", "O"):
+        result = sqlops(
+            db_path=db_path, operation="output", script="SELECT * FROM notes"
+        )
+        for id, title, content in result:
+            print(f"{id}. {title}\n {content}")
+        iter_no += 1
+    elif operation in ("d", "D"):
+        result = sqlops(
+            db_path=db_path, operation="output", script="SELECT * FROM notes"
+        )
+        for id, title, content in result:
+            print(f"{id}. {title}\n {content}")
+        while True:
+            try:
+                to_remove: int = int(input("Enter the id to delete: ").strip())
+                valid_ids = sqlops(
+                    db_path=db_path,
+                    operation="id_check",
+                    script="""
+                    SELECT id FROM notes
+                    """,
+                )
+                if to_remove in valid_ids:
+                    result = sqlops(
+                        db_path=db_path,
+                        operation="delete",
+                        script="DELETE FROM notes WHERE id = ?",
+                        params=(to_remove,),
                     )
-                """)
-                if title and content:
-                    cur.execute(
-                        "INSERT INTO notes (title, content) VALUES (?,?)",
-                        (title, content),
-                    )
-
-                con.commit()
-        elif operation in ("o", "O"):
-            with sqlite3.connect(db_path) as con:
-                cur = con.cursor()
-                cur.execute("SELECT * FROM notes ORDER BY id")
-                saved = cur.fetchall()
-
-            if not saved:
-                print("No notes found.")
-            else:
-                for note_id, title, content in saved:
-                    print(f"""
-                            {note_id}. Title:[{title}]
-                            Content[{content}]
-                            """)
-        elif operation in ("d", "D"):
-            with sqlite3.connect(db_path) as con:
-                cur = con.cursor()
-                cur.execute("SELECT * FROM notes ORDER BY id")
-                saved = cur.fetchall()
-
-                if not saved:
-                    print("No notes found")
+                    print(result)
                 else:
-                    for note_id, title, content in saved:
-                        print(f"""
-                                {note_id}. Title:[{title}]
-                                Content[{content}]
-                                """)
-                    try:
-                        to_remove: int = int(input("Enter the id to delete: ").strip())
-                    except ValueError:
-                        print("Entered id not valid")
+                    print("Not a valid id")
+                    continue
+                break
+            except ValueError:
+                print("Please enter a valid note id")
 
-                    else:
-                        cur.execute("SELECT id FROM notes")
-                        valid_ids = {row[0] for row in cur.fetchall()}
-                        if to_remove in valid_ids:
-                            cur.execute("DELETE FROM notes WHERE id = ?", (to_remove,))
-                            print(f"Deleted note {to_remove}")
-                        else:
-                            print("Note id not found")
+        iter_no += 1
+    else:
+        print("Enter a valid option")
