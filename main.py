@@ -1,12 +1,13 @@
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 DB_PATH = Path("./database/notes.db")
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
 # HELPER FUNCTIONS
-def init_db():
+def init_db() -> None:
     with sqlite3.connect(DB_PATH) as con:
         con.execute("""
             CREATE TABLE IF NOT EXISTS notes (
@@ -17,13 +18,13 @@ def init_db():
             """)
 
 
-def fetch_notes():
+def fetch_notes() -> list[Any]:
     with sqlite3.connect(DB_PATH) as con:
         cur = con.execute("SELECT * FROM notes")
         return cur.fetchall()
 
 
-def insert_note(title: str, content: str):
+def insert_note(title: str, content: str) -> int|None:
     with sqlite3.connect(DB_PATH) as con:
         cur = con.execute(
             "INSERT INTO notes (title, content) VALUES (?,?)", (title, content)
@@ -31,14 +32,14 @@ def insert_note(title: str, content: str):
         return cur.lastrowid
 
 
-def check_id():
+def check_id() -> list[Any]:
     with sqlite3.connect(DB_PATH) as con:
         cur = con.execute("SELECT id FROM notes")
         valid_ids = [note_id[0] for note_id in cur.fetchall()]
         return valid_ids
 
 
-def delete_note(note_id: int):
+def delete_note(note_id: int) -> int:
     with sqlite3.connect(DB_PATH) as con:
         cur = con.execute("DELETE FROM notes WHERE id = ?", (note_id,))
         return cur.rowcount
@@ -54,12 +55,12 @@ while True:
     if operation in ("q", "Q"):
         break
     elif operation in ("i", "I"):
-        title = input("Enter note title: ").strip()
-        content = input("Enter note content: ").strip()
+        title: str = input("Enter note title: ").strip()
+        content: str = input("Enter note content: ").strip()
 
         if title and content:
             try:
-                note_id = insert_note(title, content)
+                note_id:int|None = insert_note(title, content)
                 print(f"Inserted note: {note_id}")
             except sqlite3.Error:
                 print("Note entry failed")
@@ -74,18 +75,18 @@ while True:
         except sqlite3.Error:
             print("Retrieval failed")
     elif operation in ("d", "D"):
-        notes = fetch_notes()
+        notes: list[Any] = fetch_notes()
         for note_id, title, content in notes:
             print(f"{note_id}. {title}\n{content}")
 
         while True:
             try:
-                to_remove = (
+                to_remove: str|int = (
                     input("Enter a note id to delete or (q) to quit: ").strip().lower()
                 )
                 if to_remove != "q":
                     to_remove = int(to_remove)
-                    valid_ids = check_id()
+                    valid_ids: list[Any]= check_id()
                     if to_remove in valid_ids:
                         delete_note(to_remove)
                         print(f"Deleted note {to_remove}")
